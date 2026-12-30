@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+# Privileged helper for Steam Deck Zapret.
+set -euo pipefail
+
+PREFIX="${STEAMDECK_ZAPRET_HOME:-}"
+if [[ -z "${PREFIX}" ]]; then
+  if [[ -n "${PKEXEC_UID:-}" ]]; then
+    USER_HOME="$(getent passwd "${PKEXEC_UID}" | cut -d: -f6)"
+    PREFIX="${USER_HOME}/.local/share/steamdeck-zapret"
+  else
+    PREFIX="${HOME}/.local/share/steamdeck-zapret"
+  fi
+fi
+
+PYTHON="${STEAMDECK_ZAPRET_PYTHON:-python3}"
+BACKEND_DIR="${PREFIX}/src"
+SERVICE_NAME="steamdeck-zapret"
+UNIT_SRC="${PREFIX}/systemd/steamdeck-zapret.service"
+UNIT_DST="/etc/systemd/system/${SERVICE_NAME}.service"
+POLKIT_SRC="${PREFIX}/polkit/org.steamdeck.zapret.policy"
+POLKIT_DST="/usr/share/polkit-1/actions/org.steamdeck.zapret.policy"
+
+export STEAMDECK_ZAPRET_HOME="${PREFIX}"
+export PYTHONPATH="${BACKEND_DIR}${PYTHONPATH:+:${PYTHONPATH}}"
+
+need_root() {
+  if [[ "${EUID}" -ne 0 ]]; then
+    echo "helper must run as root" >&2
+    exit 1
+  fi
+}
+
+load_modules() {
+  modprobe nf_tables 2>/dev/null || true
+  modprobe nfnetlink_queue 2>/dev/null || true
+  modprobe nft_queue 2>/dev/null || true
+  modprobe nf_conntrack 2>/dev/null || true
+}
+
+backend() {
+  "${PYTHON}" -m backend --home "${PREFIX}" "$@"
+}
+
+write_unit() {
+  mkdir -p /etc/systemd/system
+  sed "s|@PREFIX@|${PREFIX}|g; s|@PYTHON@|${PYTHON}|g" "${UNIT_SRC}" > "${UNIT_DST}"
+  if [[ -f "${POLKIT_SRC}" ]]; then
+    mkdir -p /usr/share/polkit-1/actions
+    cp "${POLKIT_SRC}" "${POLKIT_DST}" || true
+  fi
+  systemctl daemon-reload
+}
+
+apply_runtime() {
+  backend prepare-runtime >/dev/null
+  nft delete table inet steamdeck_zapret 2>/dev/null || true
+  nft -f "${PREFIX}/state/nftables.nft"
+}
+
+cmd="${1:-}"
+shift || true
+
+case "${cmd}" in
+  install)
+    need_root
+    load_modules
+    write_unit
+    backend prepare-runtime >/dev/null
+    systemctl enable "${SERVICE_NAME}.service"
+    echo "installed"
+    ;;
+  uninstall)
+    need_root
+    systemctl disable --now "${SERVICE_NAME}.service" 2>/dev/null || true
+    rm -f "${UNIT_DST}" "${POLKIT_DST}"
+    systemctl daemon-reload
+    nft delete table inet steamdeck_zapret 2>/dev/null || true
+    echo "uninstalled"
+    ;;
+  start)
+    need_root
+    load_modules
+    if [[ -f "${UNIT_DST}" ]]; then
+      systemctl start "${SERVICE_NAME}.service"
+    else
+      apply_runtime
+      mapfile -t ARGS < "${PREFIX}/state/nfqws2.args"
+      "${PREFIX}/nfqws2" --daemon "${ARGS[@]}"
+    fi
+    backend status
+    ;;
+  stop)
+    need_root
+    if [[ -f "${UNIT_DST}" ]]; then
+      systemctl stop "${SERVICE_NAME}.service" || true
+    fi
+    if [[ -f "${PREFIX}/state/nfqws2.pid" ]]; then
+      kill "$(cat "${PREFIX}/state/nfqws2.pid")" 2>/dev/null || true
+      rm -f "${PREFIX}/state/nfqws2.pid"
+    fi
+    nft delete table inet steamdeck_zapret 2>/dev/null || true
+    backend status
+    ;;
+  restart)
+    need_root
+    "$0" stop >/dev/null || true
+    "$0" start
+    ;;
+  enable)
+    need_root
+    write_unit
+    systemctl enable "${SERVICE_NAME}.service"
+    backend set autostart true >/dev/null || true
+    backend status
+    ;;
+  disable)
+    need_root
+    systemctl disable "${SERVICE_NAME}.service" || true
+    backend set autostart false >/dev/null || true
+    backend status
+    ;;
+  run)
+    need_root
+    load_modules
+    apply_runtime
+    mapfile -t ARGS < "${PREFIX}/state/nfqws2.args"
+    exec "${PREFIX}/nfqws2" "${ARGS[@]}"
+    ;;
+  status)
+    backend status
+    ;;
+  *)
+    echo "usage: zapret-helper install|uninstall|start|stop|restart|enable|disable|run|status" >&2
+    exit 1
+    ;;
+esac

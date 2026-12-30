@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Install Steam Deck Zapret
+Comment=Install Steam Deck Zapret GUI
+Exec=bash -c 'cd "$(dirname "%k")" && bash ./install.sh; read -p "Press Enter"'
+Icon=system-software-install
+Terminal=true
+Categories=Network;

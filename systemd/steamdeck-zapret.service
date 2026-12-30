@@ -1,0 +1,16 @@
+[Unit]
+Description=Steam Deck Zapret DPI bypass
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=STEAMDECK_ZAPRET_HOME=@PREFIX@
+Environment=PYTHONPATH=@PREFIX@/src
+ExecStart=@PREFIX@/helper/zapret-helper run
+ExecStop=@PREFIX@/helper/zapret-helper stop
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
