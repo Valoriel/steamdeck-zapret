@@ -20,7 +20,7 @@
 
 ```bash
 cd ~
-git clone <URL_РЕПОЗИТОРИЯ> steamdeck-zapret
+git clone https://github.com/Valoriel/steamdeck-zapret.git
 cd steamdeck-zapret
 bash install.sh
 ```
