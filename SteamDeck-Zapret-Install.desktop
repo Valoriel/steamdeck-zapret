@@ -2,7 +2,7 @@
 Type=Application
 Name=Install Steam Deck Zapret
 Comment=Install Steam Deck Zapret GUI
-Exec=bash -c 'cd "$(dirname "%k")" && bash ./install.sh; read -p "Press Enter"'
+Exec=env STEAMDECK_ZAPRET_PAUSE=1 bash -c 'cd "$(dirname "%k")" && bash ./install.sh'
 Icon=system-software-install
 Terminal=true
 Categories=Network;

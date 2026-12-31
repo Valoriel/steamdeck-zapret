@@ -14,55 +14,25 @@
 - пользовательские списки, обновление IPSet и hosts
 - тест стратегий, диагностика, замена active fake
 
-## Как перенести на Steam Deck
-
-На Deck откройте Konsole в Desktop Mode и склонируйте репозиторий:
-
-```bash
-cd ~
-git clone https://github.com/Valoriel/steamdeck-zapret.git
-cd steamdeck-zapret
-bash install.sh
-```
-
-Если `git` нет, поставьте его один раз:
-
-```bash
-sudo steamos-readonly disable
-sudo pacman -S git
-sudo steamos-readonly enable
-```
-
 ## Установка на Steam Deck
 
+Компьютер и локальная сеть не нужны. Всё делается на самом Deck.
+
 1. Перейдите в Desktop Mode.
-2. Задайте пароль sudo, если его ещё нет:
+2. Если пароль sudo ещё не задан, откройте Konsole и выполните `passwd`.
+3. В Konsole выполните одну команду:
 
 ```bash
-passwd
+curl -fsSL https://raw.githubusercontent.com/Valoriel/steamdeck-zapret/main/get.sh | bash
 ```
 
-3. Склонируйте репозиторий или скопируйте эту папку на Deck и запустите установщик:
+Установщик сам скачает программу, поставит PySide6, `nfqws2` и `nftables`, создаст ярлык и спросит пароль sudo для службы.
 
-```bash
-bash install.sh
-```
+4. Откройте **Steam Deck Zapret** из меню приложений или с рабочего стола и нажмите **Включить**.
 
-Либо откройте ярлык `SteamDeck-Zapret-Install.desktop`.
+Если архив уже скачан, можно распаковать его и открыть ярлык `SteamDeck-Zapret-Install.desktop`.
 
-4. Если нет `nftables`, один раз:
-
-```bash
-sudo steamos-readonly disable
-sudo pacman -S nftables
-sudo steamos-readonly enable
-```
-
-и снова выполните `install.sh`.
-
-5. Откройте **Steam Deck Zapret** из меню приложений.
-
-Установщик кладёт файлы в `~/.local/share/steamdeck-zapret` и не меняет rootfs, кроме systemd unit и polkit policy.
+Установщик кладёт файлы в `~/.local/share/steamdeck-zapret`. Rootfs меняется только для systemd unit, polkit policy и при необходимости пакета `nftables`.
 
 ## После обновления SteamOS
 

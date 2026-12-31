@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 from .config import game_ports
@@ -21,6 +22,18 @@ def expand_token(token: str, mapping: dict[str, str]) -> list[str]:
     for key, value in mapping.items():
         result = result.replace("{" + key + "}", value)
     return [result] if result else []
+
+
+def drop_user(paths: Paths) -> str | None:
+    if os.name != "posix":
+        return None
+    try:
+        import pwd
+
+        home = paths.home if paths.home.exists() else paths.data
+        return pwd.getpwuid(home.stat().st_uid).pw_name
+    except Exception:
+        return None
 
 
 def intercept_ports(config: dict[str, Any]) -> tuple[str, str]:
@@ -54,6 +67,9 @@ def build_nfqws_args(
         f"--chdir={paths.data.as_posix()}",
         f"--pidfile={paths.pid_file.as_posix()}",
     ]
+    user = drop_user(paths)
+    if user:
+        args.append(f"--user={user}")
     if daemon:
         args.append("--daemon")
 

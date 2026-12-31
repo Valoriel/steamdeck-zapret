@@ -16,6 +16,10 @@ need_cmd() {
   command -v "$1" >/dev/null 2>&1
 }
 
+is_steamos() {
+  [[ -f /etc/os-release ]] && grep -qiE 'steamos|steamdeck' /etc/os-release
+}
+
 download() {
   local url="$1" dest="$2"
   if need_cmd curl; then
@@ -39,6 +43,26 @@ PY
   fi
 }
 
+run_root() {
+  if need_cmd pkexec && [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
+    pkexec "$@"
+  elif need_cmd sudo; then
+    sudo "$@"
+  else
+    echo "Нужен pkexec или sudo" >&2
+    exit 1
+  fi
+}
+
+pause_if_needed() {
+  if [[ "${STEAMDECK_ZAPRET_PAUSE:-}" == "1" ]]; then
+    echo
+    read -r -p "Нажмите Enter, чтобы закрыть окно..." _
+  fi
+}
+
+trap pause_if_needed EXIT
+
 echo "== Steam Deck Zapret installer =="
 echo "Каталог установки: ${PREFIX}"
 
@@ -52,12 +76,18 @@ if ! need_cmd python3; then
   exit 1
 fi
 
-if ! python3 -c "import PySide6" >/dev/null 2>&1; then
-  echo "Ставлю PySide6 в пользовательское окружение..."
-  python3 -m pip install --user -r "${ROOT}/requirements.txt"
+mkdir -p "${PREFIX}" "${BIN_DIR}" "${APP_DIR}"
+
+PYTHON_BIN="python3"
+if [[ -x "${PREFIX}/venv/bin/python" ]] && "${PREFIX}/venv/bin/python" -c "import PySide6" >/dev/null 2>&1; then
+  PYTHON_BIN="${PREFIX}/venv/bin/python"
+elif is_steamos || ! python3 -c "import PySide6" >/dev/null 2>&1; then
+  echo "Ставлю PySide6 в ${PREFIX}/venv"
+  python3 -m venv "${PREFIX}/venv"
+  "${PREFIX}/venv/bin/python" -m pip install -r "${ROOT}/requirements.txt"
+  PYTHON_BIN="${PREFIX}/venv/bin/python"
 fi
 
-mkdir -p "${PREFIX}" "${BIN_DIR}" "${APP_DIR}"
 cp -a "${ROOT}/src" "${PREFIX}/"
 cp -a "${ROOT}/data" "${PREFIX}/"
 cp -a "${ROOT}/helper" "${PREFIX}/"
@@ -88,25 +118,31 @@ if [[ ! -x "${PREFIX}/nfqws2" ]]; then
 fi
 
 if ! need_cmd nft; then
-  echo
-  echo "Не найден nftables. На SteamOS один раз выполните:"
-  echo "  sudo steamos-readonly disable"
-  echo "  sudo pacman -S nftables"
-  echo "  sudo steamos-readonly enable"
-  echo "После этого снова запустите install.sh"
+  echo "Ставлю nftables..."
+  if is_steamos; then
+    run_root bash -c 'steamos-readonly disable; pacman -S --noconfirm --needed nftables; steamos-readonly enable'
+  else
+    run_root bash -c 'pacman -S --noconfirm --needed nftables || apt-get install -y nftables'
+  fi
+fi
+
+if ! need_cmd nft; then
+  echo "nftables так и не появился" >&2
+  exit 1
 fi
 
 cat > "${BIN_DIR}/steamdeck-zapret" <<EOF
 #!/usr/bin/env bash
 export STEAMDECK_ZAPRET_HOME="${PREFIX}"
 export PYTHONPATH="${PREFIX}/src\${PYTHONPATH:+:\${PYTHONPATH}}"
-exec python3 "${PREFIX}/steamdeck-zapret.py" "\$@"
+exec ${PYTHON_BIN} "${PREFIX}/steamdeck-zapret.py" "\$@"
 EOF
 chmod +x "${BIN_DIR}/steamdeck-zapret"
 
 cat > "${BIN_DIR}/steamdeck-zapret-helper" <<EOF
 #!/usr/bin/env bash
 export STEAMDECK_ZAPRET_HOME="${PREFIX}"
+export PYTHONPATH="${PREFIX}/src\${PYTHONPATH:+:\${PYTHONPATH}}"
 exec "${PREFIX}/helper/zapret-helper" "\$@"
 EOF
 chmod +x "${BIN_DIR}/steamdeck-zapret-helper"
@@ -115,7 +151,7 @@ cat > "${APP_DIR}/steamdeck-zapret.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Steam Deck Zapret
-Comment=DPI bypass for Discord and YouTube
+Comment=DPI bypass for YouTube
 Exec=${BIN_DIR}/steamdeck-zapret
 Icon=network-vpn
 Terminal=false
@@ -127,15 +163,12 @@ if [[ -d "${DESKTOP_DIR}" ]]; then
   chmod +x "${DESKTOP_DIR}/steamdeck-zapret.desktop" || true
 fi
 
-echo
-echo "Файлы скопированы. Для службы нужен sudo:"
-echo "  pkexec ${BIN_DIR}/steamdeck-zapret-helper install"
-if need_cmd pkexec; then
-  pkexec "${BIN_DIR}/steamdeck-zapret-helper" install || true
-elif need_cmd sudo; then
-  sudo "${BIN_DIR}/steamdeck-zapret-helper" install || true
-fi
+echo "Ставлю системную службу..."
+run_root "${BIN_DIR}/steamdeck-zapret-helper" install
 
 echo
-echo "Готово. Запуск: ${BIN_DIR}/steamdeck-zapret"
-echo "Либо ярлык Steam Deck Zapret в меню приложений."
+echo "Готово. Откройте Steam Deck Zapret из меню приложений или с рабочего стола."
+
+if [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" && "${STEAMDECK_ZAPRET_NO_LAUNCH:-}" != "1" ]]; then
+  "${BIN_DIR}/steamdeck-zapret" >/dev/null 2>&1 &
+fi

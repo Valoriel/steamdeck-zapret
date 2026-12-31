@@ -12,7 +12,7 @@ def sync_bundled_data(paths: Paths) -> None:
     source = paths.bundled / "data"
     dest = paths.home / "data"
     dest.mkdir(parents=True, exist_ok=True)
-    if not source.exists():
+    if not source.exists() or source.resolve() == dest.resolve():
         return
     for folder in ("lua", "bin", "strategies", "service"):
         src = source / folder

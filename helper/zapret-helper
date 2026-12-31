@@ -45,8 +45,14 @@ write_unit() {
   mkdir -p /etc/systemd/system
   sed "s|@PREFIX@|${PREFIX}|g; s|@PYTHON@|${PYTHON}|g" "${UNIT_SRC}" > "${UNIT_DST}"
   if [[ -f "${POLKIT_SRC}" ]]; then
-    mkdir -p /usr/share/polkit-1/actions
-    cp "${POLKIT_SRC}" "${POLKIT_DST}" || true
+    if ! mkdir -p /usr/share/polkit-1/actions 2>/dev/null || ! cp "${POLKIT_SRC}" "${POLKIT_DST}" 2>/dev/null; then
+      if command -v steamos-readonly >/dev/null 2>&1; then
+        steamos-readonly disable
+        mkdir -p /usr/share/polkit-1/actions
+        cp "${POLKIT_SRC}" "${POLKIT_DST}"
+        steamos-readonly enable
+      fi
+    fi
   fi
   systemctl daemon-reload
 }

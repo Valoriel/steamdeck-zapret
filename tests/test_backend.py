@@ -54,6 +54,8 @@ class BackendTests(unittest.TestCase):
         args = build_nfqws_args(self.config, self.paths)
         joined = " ".join(args)
         self.assertIn("--qnum=200", args)
+        if os.name == "posix":
+            self.assertTrue(any(item.startswith("--user=") for item in args))
         self.assertIn("--lua-desync=fake:blob=quic_google:repeats=6", args)
         self.assertNotIn("--wf-tcp-out", joined)
         self.assertTrue(any(item.startswith("--hostlist=") for item in args))
